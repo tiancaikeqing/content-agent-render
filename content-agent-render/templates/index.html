@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>自动化内容生产 Agent</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Arial, sans-serif; background: #f7f7fb; color: #222; }
+    .container { max-width: 1200px; margin: 24px auto; padding: 0 16px; }
+    .grid { display: grid; grid-template-columns: 380px 1fr; gap: 20px; }
+    .panel { background: #fff; border-radius: 12px; padding: 18px; box-shadow: 0 4px 14px rgba(0,0,0,0.06); }
+    label { display: block; margin-top: 12px; margin-bottom: 6px; font-weight: bold; }
+    input, textarea, button { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #ddd; font-size: 14px; }
+    textarea { min-height: 90px; resize: vertical; }
+    button { margin-top: 16px; background: #111; color: #fff; border: none; cursor: pointer; }
+    .section { margin-bottom: 16px; border: 1px solid #eee; border-radius: 8px; overflow: hidden; }
+    .section h3 { margin: 0; padding: 12px; background: #fafafa; border-bottom: 1px solid #eee; }
+    .section .body { padding: 12px; white-space: pre-wrap; line-height: 1.7; }
+    .loading, .error { display: none; padding: 10px; margin-bottom: 12px; border-radius: 8px; }
+    .loading { background: #eef6ff; color: #1453b8; }
+    .error { background: #fff1f1; color: #b42318; }
+    .history-item { border: 1px solid #eee; border-radius: 8px; padding: 10px; margin-bottom: 10px; cursor: pointer; background: #fafafa; }
+    @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>自动化内容生产 Agent</h1>
+    <p>输入主题，自动生成长文、小红书版本、公众号摘要、短视频口播稿和质量报告。</p>
+
+    <div class="grid">
+      <div class="panel">
+        <label>主题</label>
+        <textarea id="topic" placeholder="例如：普通人如何用 AI 提升工作效率"></textarea>
+
+        <label>目标受众</label>
+        <input id="audience" value="泛互联网用户" />
+
+        <label>语气风格</label>
+        <input id="tone" value="专业、清晰、可信" />
+
+        <label>平台重点</label>
+        <input id="platform_focus" value="小红书、公众号、短视频" />
+
+        <button id="generateBtn">开始生成</button>
+
+        <hr style="margin:20px 0;border:none;border-top:1px solid #eee;">
+        <h3>历史记录</h3>
+        <div id="history"></div>
+      </div>
+
+      <div class="panel">
+        <div id="loading" class="loading">正在生成内容，请稍候...</div>
+        <div id="error" class="error"></div>
+        <div id="result">暂无结果</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const loadingEl = document.getElementById('loading');
+    const errorEl = document.getElementById('error');
+    const resultEl = document.getElementById('result');
+    const historyEl = document.getElementById('history');
+    const generateBtn = document.getElementById('generateBtn');
+
+    generateBtn.addEventListener('click', generateContent);
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#039;');
+    }
+
+    function renderSection(title, content) {
+      return `
+        <div class="section">
+          <h3>${escapeHtml(title)}</h3>
+          <div class="body">${escapeHtml(content)}</div>
+        </div>
+      `;
+    }
+
+    function renderResult(data) {
+      resultEl.innerHTML = `
+        ${renderSection('主题', data.topic)}
+        ${renderSection('选题扩展', data.expanded_angle)}
+        ${renderSection('长文', data.long_article)}
+        ${renderSection('小红书版本', data.xiaohongshu_post)}
+        ${renderSection('公众号摘要', data.wechat_summary)}
+        ${renderSection('短视频口播稿', data.video_script)}
+        ${renderSection('质量检查', data.quality_report)}
+      `;
+    }
+
+    function showError(msg) {
+      if (!msg) {
+        errorEl.style.display = 'none';
+        errorEl.textContent = '';
+        return;
+      }
+      errorEl.style.display = 'block';
+      errorEl.textContent = msg;
+    }
+
+    async function generateContent() {
+      const topic = document.getElementById('topic').value.trim();
+      const audience = document.getElementById('audience').value.trim();
+      const tone = document.getElementById('tone').value.trim();
+      const platform_focus = document.getElementById('platform_focus').value.trim();
+
+      if (!topic) {
+        showError('请输入主题');
+        return;
+      }
+
+      showError('');
+      loadingEl.style.display = 'block';
+      generateBtn.disabled = true;
+
+      try {
+        const res = await fetch('/api/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ topic, audience, tone, platform_focus })
+        });
+
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || '生成失败');
+
+        renderResult(data);
+        await loadHistory();
+      } catch (e) {
+        showError(e.message || '生成失败');
+      } finally {
+        loadingEl.style.display = 'none';
+        generateBtn.disabled = false;
+      }
+    }
+
+    async function loadHistory() {
+      const res = await fetch('/api/results');
+      const data = await res.json();
+
+      if (!Array.isArray(data) || data.length === 0) {
+        historyEl.innerHTML = '<div>暂无历史记录</div>';
+        return;
+      }
+
+      historyEl.innerHTML = data.map(item => `
+        <div class="history-item" onclick='showHistory(${JSON.stringify(JSON.stringify(item))})'>
+          <div><strong>${escapeHtml(item.topic)}</strong></div>
+          <div style="font-size:12px;color:#666;">${escapeHtml(item.created_at || '')}</div>
+        </div>
+      `).join('');
+    }
+
+    function showHistory(raw) {
+      const item = JSON.parse(raw);
+      renderResult(item);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    loadHistory();
+  </script>
+</body>
+</html>
